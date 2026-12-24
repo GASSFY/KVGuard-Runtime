@@ -1,0 +1,255 @@
+{
+  "backend": {
+    "default": "legacy",
+    "mask16": "not_implemented",
+    "note": "T00 不分发内核，默认沿用原 MixedStream/RefreshCache 路径"
+  },
+  "command": "/mnt/data/ices204_conda_envs/hmz/bin/python -m runtime_work.bench.preflight --create-run",
+  "config": {
+    "alpha": 1.0,
+    "chunk": 4,
+    "decode_tokens": 2048,
+    "k_target_bits": 2.453125,
+    "model": "deepseek-ai/DeepSeek-R1-Distill-Llama-8B",
+    "page_size": 128,
+    "policy": "CoT-KVGuard-all-sealed-2.48",
+    "sink": 32,
+    "target_data_bits": 2.4765625,
+    "v_target_bits": 2.5
+  },
+  "created_utc": "2026-12-24T09:01:56Z",
+  "declared_requirements": {
+    "lines": [
+      "numpy>=1.26,<3",
+      "torch>=2.7,<3",
+      "transformers>=4.51,<5",
+      "datasets>=3,<5",
+      "huggingface-hub>=0.30,<2",
+      "pyarrow>=18",
+      "sentencepiece>=0.2",
+      "safetensors>=0.5",
+      "accelerate>=1.5",
+      "regex>=2024.11",
+      "sympy>=1.13",
+      "antlr4-python3-runtime==4.11"
+    ],
+    "status": "present"
+  },
+  "deps": {
+    "numpy": "2.4.6",
+    "pytest": null,
+    "torch": "2.11.0+cu128",
+    "transformers": "4.57.6",
+    "triton": "3.6.0"
+  },
+  "device": {
+    "authorized_single_gpu": true,
+    "gpus": [
+      {
+        "index": 0,
+        "memory_free_mib": 10096,
+        "memory_total_mib": 24564,
+        "memory_used_mib": 13986,
+        "name": "NVIDIA GeForce RTX 4090"
+      },
+      {
+        "index": 1,
+        "memory_free_mib": 24080,
+        "memory_total_mib": 24564,
+        "memory_used_mib": 1,
+        "name": "NVIDIA GeForce RTX 4090"
+      },
+      {
+        "index": 2,
+        "memory_free_mib": 24080,
+        "memory_total_mib": 24564,
+        "memory_used_mib": 1,
+        "name": "NVIDIA GeForce RTX 4090"
+      },
+      {
+        "index": 3,
+        "memory_free_mib": 24080,
+        "memory_total_mib": 24564,
+        "memory_used_mib": 1,
+        "name": "NVIDIA GeForce RTX 4090"
+      },
+      {
+        "index": 4,
+        "memory_free_mib": 24080,
+        "memory_total_mib": 24564,
+        "memory_used_mib": 1,
+        "name": "NVIDIA GeForce RTX 4090"
+      },
+      {
+        "index": 5,
+        "memory_free_mib": 24080,
+        "memory_total_mib": 24564,
+        "memory_used_mib": 1,
+        "name": "NVIDIA GeForce RTX 4090"
+      },
+      {
+        "index": 6,
+        "memory_free_mib": 24080,
+        "memory_total_mib": 24564,
+        "memory_used_mib": 1,
+        "name": "NVIDIA GeForce RTX 4090"
+      },
+      {
+        "index": 7,
+        "memory_free_mib": 24080,
+        "memory_total_mib": 24564,
+        "memory_used_mib": 1,
+        "name": "NVIDIA GeForce RTX 4090"
+      }
+    ],
+    "note": "用户已授权单卡串行；T00 仅查询不分配张量",
+    "processes": [
+      {
+        "pid": 2371262,
+        "process_name": "/home/ices204/DuanJun/Q-ARVD-C1/envs/c1/bin/python",
+        "used_memory_mib": 13976
+      }
+    ],
+    "status": "存在",
+    "tensors_allocated": false
+  },
+  "git_dirty": [
+    "?? runtime_work/"
+  ],
+  "git_head": "146858545969ae04925950e5ac1a0f35cefc29e0",
+  "inputs": {
+    "artifacts/offline_head_prior.pt": {
+      "bytes": 3190,
+      "sha256": "8de76223c24e158ce462359221f49d70fd0d81afa8b7a12b0503c809a63e8048",
+      "status": "present"
+    },
+    "bench/efficiency/policy_bridge.py": {
+      "bytes": 3433,
+      "sha256": "80402259c9ea74ea938bc32224bb8db0e5ce45a906876d233a191dc57e126db2",
+      "status": "present"
+    },
+    "bench/efficiency/refresh_stream.py": {
+      "bytes": 2923,
+      "sha256": "8ecded67e051897bf22a911282787cd7df9cf7144a0e29970a7aedce10563ed5",
+      "status": "present"
+    },
+    "bench/efficiency/stream_rollout.py": {
+      "bytes": 11749,
+      "sha256": "6a6e24b69caa12bbfeb874b0f74390a8c05b244896cb88364afda5bbbe571565",
+      "status": "present"
+    },
+    "configs/offline_head_prior.json": {
+      "bytes": 420,
+      "sha256": "634b785c67b41e748d9eb461cd05a79e63c2b9b75aa753cab157b7dee80e2ed6",
+      "status": "present"
+    },
+    "cot_kvguard/cot_kvguard.py": {
+      "bytes": 41035,
+      "sha256": "30cbea217a810ed98fb9ee7bf52dcb4a0e633c862441ed2d1665df1418cd0b27",
+      "status": "present"
+    },
+    "cot_kvguard/kernels/mixed_stream.py": {
+      "bytes": 10652,
+      "sha256": "d6dfa00e6fe15a229cd4d55b963e09dd3422d70f2613193b884c61d97ab29d19",
+      "status": "present"
+    },
+    "cot_kvguard/online_paged_quant.py": {
+      "bytes": 35135,
+      "sha256": "ea65a80477fc71918426ba65c23325547f69302e67a7a5d5887d76375f72a3d0",
+      "status": "present"
+    },
+    "cot_kvguard/presets.py": {
+      "bytes": 1074,
+      "sha256": "e6a7476a23b617afea1fad3c760e9d5fc23633f87cb41e1c431fbc23ab82dd95",
+      "status": "present"
+    },
+    "data/baseline_100.json": {
+      "bytes": 73381,
+      "sha256": "984d9c0e3e16182c10f0ee15903a869a4cb25b02272452abc8909b42ff047aea",
+      "status": "present"
+    },
+    "paper/内核冻结.md": {
+      "bytes": null,
+      "sha256": null,
+      "status": "missing"
+    },
+    "pyproject.toml": {
+      "bytes": 398,
+      "sha256": "0e1fa6b0df9816dd22ea77e230c46af35d68c026ba2aa219d3a79c331152765d",
+      "status": "present"
+    },
+    "requirements.txt": {
+      "bytes": 211,
+      "sha256": "b0464832a9e983fc600b0b106e728f731f9cc6927787bdce933128f2b149cb71",
+      "status": "present"
+    },
+    "results/aime60_round1/bf16/aime2025_1.json": {
+      "bytes": null,
+      "sha256": null,
+      "status": "missing"
+    },
+    "results/freeze/sealed.pt": {
+      "bytes": null,
+      "sha256": null,
+      "status": "missing"
+    },
+    "tests/test_mixed_stream.py": {
+      "bytes": 1486,
+      "sha256": "b7aa0ac338fcc552788609ce339e71e4a5d6437041bc5be82a992a60ec3da6f3",
+      "status": "present"
+    },
+    "tests/test_policy_bridge.py": {
+      "bytes": 2446,
+      "sha256": "eee347b9acec2b3e460b59dd07cf7d563ef22a15d79b6701b9c415e9701ec84f",
+      "status": "present"
+    },
+    "tests/test_refresh_attention.py": {
+      "bytes": 2900,
+      "sha256": "76fe87826ed471e611b9470e90560ac4c4d21c54224253938b7e62300a6580ac",
+      "status": "present"
+    }
+  },
+  "model_cache": {
+    "path": null,
+    "revision": null,
+    "searched": [
+      "/mnt/data/hemengzhao/huggingface/models",
+      "/mnt/data/hemengzhao/huggingface/hub",
+      "/home/ices204/.cache/huggingface/hub",
+      "/mnt/data/ices204_hf_cache/hub"
+    ],
+    "status": "缺失"
+  },
+  "prior_check": {
+    "control": {
+      "kind": null,
+      "model": "deepseek-ai/DeepSeek-R1-Distill-Llama-8B",
+      "path": "artifacts/offline_head_prior.pt",
+      "shape": [
+        32,
+        8
+      ],
+      "status": "存在"
+    },
+    "sealed": {
+      "kind": null,
+      "model": null,
+      "path": "results/freeze/sealed.pt",
+      "shape": null,
+      "status": "缺失",
+      "valid_all_sealed": false
+    }
+  },
+  "python": {
+    "executable": "/mnt/data/ices204_conda_envs/hmz/bin/python",
+    "version": "3.11.18"
+  },
+  "run_id": "20261224T090156Z_a55043",
+  "schema_version": 1,
+  "seed": 0,
+  "time_unit": {
+    "gpu_event": "milliseconds",
+    "monotonic_clock": "nanoseconds",
+    "wall_clock": "seconds"
+  }
+}

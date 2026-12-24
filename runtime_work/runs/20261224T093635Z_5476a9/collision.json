@@ -1,0 +1,258 @@
+{
+  "ab": {
+    "simulated": true,
+    "ab_ready": {
+      "now_ns": 519,
+      "A": {
+        "phase": "REFRESHING",
+        "W": 512,
+        "L": 2592,
+        "emitted": 513,
+        "P": 2080,
+        "max_new": 769,
+        "boundary": 2592,
+        "slot": 0,
+        "generation": 1
+      },
+      "B": {
+        "phase": "REFRESH_READY",
+        "W": 385,
+        "L": 2592,
+        "emitted": 386,
+        "P": 2207,
+        "max_new": 769,
+        "boundary": 2592,
+        "slot": 1,
+        "generation": 1
+      }
+    },
+    "A": {
+      "W": 768,
+      "L": 2848,
+      "emitted": 769,
+      "phase": "RELEASED"
+    },
+    "B": {
+      "W": 768,
+      "L": 2975,
+      "emitted": 769,
+      "phase": "RELEASED"
+    },
+    "history_ticks": 1030,
+    "max_refresh_per_round": 1
+  },
+  "abc": {
+    "simulated": true,
+    "C": {
+      "arrival_ns": 519,
+      "first_token_ns": 523,
+      "wait_ns": 4,
+      "emitted": 32,
+      "phase": "RELEASED"
+    },
+    "A_last_emitted": 769,
+    "B_last_emitted": 769
+  },
+  "de": {
+    "simulated": true,
+    "blocked_before_event": true,
+    "reused_id": 0,
+    "new_generation": 2,
+    "stale_callbacks": 1,
+    "payload_preserved": true
+  },
+  "combined": {
+    "fifo": {
+      "simulated": true,
+      "requests": [
+        {
+          "rid": "E1",
+          "phase": "RELEASED",
+          "emitted": 3,
+          "W": 2,
+          "final_reason": "max_new",
+          "generation": 3,
+          "slot": 1
+        },
+        {
+          "rid": "L1",
+          "phase": "RELEASED",
+          "emitted": 420,
+          "W": 419,
+          "final_reason": "max_new",
+          "generation": 1,
+          "slot": 0
+        },
+        {
+          "rid": "L2",
+          "phase": "RELEASED",
+          "emitted": 5,
+          "W": 4,
+          "final_reason": "cancel_trigger",
+          "generation": 2,
+          "slot": 1
+        },
+        {
+          "rid": "S1",
+          "phase": "RELEASED",
+          "emitted": 12,
+          "W": 11,
+          "final_reason": "max_new",
+          "generation": 1,
+          "slot": 1
+        }
+      ],
+      "metrics": {
+        "simulated": true,
+        "peak_round_bytes": 1048576,
+        "max_wait_ns": 426,
+        "p99_itl_ns": 1,
+        "itl_samples": 437,
+        "short_ttft_ns": 4,
+        "long_completion_ns": 426,
+        "failures": 1,
+        "goodput_req_per_s": 7025761.12412178,
+        "total_output_tokens": 440
+      },
+      "rounds": 848,
+      "seen_phases": [
+        "CALIBRATING",
+        "CANCELLING",
+        "FINISHING",
+        "PACKED",
+        "PREFILLING",
+        "REFRESHING",
+        "RELEASED",
+        "WAITING"
+      ]
+    },
+    "token_budget": {
+      "simulated": true,
+      "requests": [
+        {
+          "rid": "E1",
+          "phase": "RELEASED",
+          "emitted": 3,
+          "W": 2,
+          "final_reason": "max_new",
+          "generation": 3,
+          "slot": 1
+        },
+        {
+          "rid": "L1",
+          "phase": "RELEASED",
+          "emitted": 420,
+          "W": 419,
+          "final_reason": "max_new",
+          "generation": 1,
+          "slot": 0
+        },
+        {
+          "rid": "L2",
+          "phase": "RELEASED",
+          "emitted": 5,
+          "W": 4,
+          "final_reason": "cancel_trigger",
+          "generation": 2,
+          "slot": 1
+        },
+        {
+          "rid": "S1",
+          "phase": "RELEASED",
+          "emitted": 12,
+          "W": 11,
+          "final_reason": "max_new",
+          "generation": 1,
+          "slot": 1
+        }
+      ],
+      "metrics": {
+        "simulated": true,
+        "peak_round_bytes": 1048576,
+        "max_wait_ns": 426,
+        "p99_itl_ns": 1,
+        "itl_samples": 437,
+        "short_ttft_ns": 4,
+        "long_completion_ns": 426,
+        "failures": 1,
+        "goodput_req_per_s": 7025761.12412178,
+        "total_output_tokens": 440
+      },
+      "rounds": 848,
+      "seen_phases": [
+        "CALIBRATING",
+        "CANCELLING",
+        "FINISHING",
+        "PACKED",
+        "PREFILLING",
+        "REFRESHING",
+        "RELEASED",
+        "WAITING"
+      ]
+    },
+    "aware": {
+      "simulated": true,
+      "requests": [
+        {
+          "rid": "E1",
+          "phase": "RELEASED",
+          "emitted": 3,
+          "W": 2,
+          "final_reason": "max_new",
+          "generation": 3,
+          "slot": 1
+        },
+        {
+          "rid": "L1",
+          "phase": "RELEASED",
+          "emitted": 420,
+          "W": 419,
+          "final_reason": "max_new",
+          "generation": 1,
+          "slot": 0
+        },
+        {
+          "rid": "L2",
+          "phase": "RELEASED",
+          "emitted": 5,
+          "W": 4,
+          "final_reason": "cancel_trigger",
+          "generation": 2,
+          "slot": 1
+        },
+        {
+          "rid": "S1",
+          "phase": "RELEASED",
+          "emitted": 12,
+          "W": 11,
+          "final_reason": "max_new",
+          "generation": 1,
+          "slot": 1
+        }
+      ],
+      "metrics": {
+        "simulated": true,
+        "peak_round_bytes": 1048576,
+        "max_wait_ns": 426,
+        "p99_itl_ns": 1,
+        "itl_samples": 437,
+        "short_ttft_ns": 4,
+        "long_completion_ns": 426,
+        "failures": 1,
+        "goodput_req_per_s": 7025761.12412178,
+        "total_output_tokens": 440
+      },
+      "rounds": 848,
+      "seen_phases": [
+        "CALIBRATING",
+        "CANCELLING",
+        "FINISHING",
+        "PACKED",
+        "PREFILLING",
+        "REFRESHING",
+        "RELEASED",
+        "WAITING"
+      ]
+    }
+  }
+}
