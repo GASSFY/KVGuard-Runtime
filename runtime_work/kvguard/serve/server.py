@@ -34,7 +34,7 @@ def create_app(bridge: WorkerBridge, *, worker_timeout_s: float = 2.0) -> web.Ap
         if not bridge.is_available():
             return web.json_response({"status": "unavailable", "worker": bridge.state}, status=503)
         return web.json_response({"status": "ok", "worker": "running",
-                                  "model": bridge.model_name})
+                                  "model": bridge.model_name, "backend": bridge.backend})
 
     async def metrics(request):
         return web.Response(text=bridge.prometheus_text(), content_type="text/plain")
@@ -52,7 +52,7 @@ def create_app(bridge: WorkerBridge, *, worker_timeout_s: float = 2.0) -> web.Ap
             digest = hashlib.sha256(req.prompt.encode("utf-8")).hexdigest()[:16]
             handle = bridge.submit(request_id, prompt_tokens=prompt_tokens,
                                    max_tokens=req.max_tokens, stream=req.stream,
-                                   prompt_fixture=digest)
+                                   prompt_fixture=digest, input_ids=req.prompt.encode() if bridge.backend == "tiny-packed" else None)
         except ProtocolError as exc:
             return _error(exc.status, exc.message, exc.code, request_id)
         except BridgeError as exc:
@@ -145,9 +145,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", default="deepseek-ai/DeepSeek-R1-Distill-Llama-8B")
     parser.add_argument("--max-context", type=int, default=8192)
     parser.add_argument("--queue-limit", type=int, default=8)
+    parser.add_argument("--backend", choices=("fake", "tiny-packed"), default="fake")
     args = parser.parse_args(argv)
+    if args.backend == "tiny-packed":
+        args.model = args.backend
     bridge = WorkerBridge(model_name=args.model, max_context=args.max_context,
-                          queue_limit=args.queue_limit)
+                          queue_limit=args.queue_limit, backend=args.backend)
     app = create_app(bridge)
     web.run_app(app, host=HOST, port=args.port)
     return 0

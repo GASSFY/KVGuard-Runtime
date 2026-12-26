@@ -61,7 +61,7 @@ class GpuEventBatch:
     def flush(self) -> list[dict]:
         rows = []
         for meta, start, end in self._pending:
-            gpu_ms = float(end.elapsed_time(start))
+            gpu_ms = float(start.elapsed_time(end))
             rows.append({**meta, "gpu_ms": gpu_ms})
         self._pending.clear()
         return rows

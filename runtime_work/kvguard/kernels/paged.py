@@ -22,9 +22,9 @@ def masked_page_addresses(physical_ids: torch.Tensor, stride_words: int,
     return addresses, valid
 
 
-def masked_page_gather_index(physical_ids: torch.Tensor, stride_words: int) -> torch.Tensor:
+def masked_page_gather_index(physical_ids: torch.Tensor, stride_words: int, *, capacity_pages: int) -> torch.Tensor:
     """Integer index per entry for flattened page lookup; invalid entries map to 0 with valid mask."""
     addresses, valid = masked_page_addresses(physical_ids, stride_words, 0)
-    if int(physical_ids[valid].max().item()) >= stride_words if bool(valid.any()) else False:
+    if capacity_pages <= 0 or bool((physical_ids >= capacity_pages).any()):
         raise ValueError("physical id exceeds pool capacity")
     return torch.where(valid, addresses, torch.zeros_like(addresses))

@@ -59,6 +59,8 @@ def compute_metrics(records: list[dict], *, slo: dict | None = None,
             failures += 1
         outputs = int(rec.get("outputs", len([t for t in events if t > 0]) or 0))
         total_tokens += outputs if success else 0
+        tpot_val = None
+        intervals = []
         if events:
             first = events[0]
             ttft_val = (first - arrival) / 1e9
@@ -84,7 +86,7 @@ def compute_metrics(records: list[dict], *, slo: dict | None = None,
                         ok = False
                     if "tpot_s" in slo and tpot_val is not None and tpot_val > slo["tpot_s"]:
                         ok = False
-                    if "itl_max_s" in slo and worst_itl and worst_itl[-1] > slo["itl_max_s"]:
+                    if "itl_max_s" in slo and intervals and max(intervals) > slo["itl_max_s"]:
                         ok = False
                 if ok:
                     slo_met += 1

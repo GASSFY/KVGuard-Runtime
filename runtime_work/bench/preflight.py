@@ -249,8 +249,9 @@ def _gpu_state(root: Path) -> dict:
         for line in proc_out.splitlines():
             if not line.strip():
                 continue
-            pid, name, used = [part.strip() for part in line.split(",", 2)]
-            processes.append({"pid": int(pid), "process_name": name, "used_memory_mib": int(used)})
+            pid, rest = line.split(",", 1)
+            name, used = [part.strip() for part in rest.rsplit(",", 1)]
+            processes.append({"pid": int(pid), "process_name": name, "used_memory_mib": int(used) if used.isdecimal() else None})
     return {"status": "存在", "gpus": gpus, "processes": processes, "tensors_allocated": False}
 
 

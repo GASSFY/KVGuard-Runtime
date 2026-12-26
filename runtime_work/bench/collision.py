@@ -328,7 +328,12 @@ def run_combined_scenario():
     return results
 
 
-def summarize_engine(engine, rows) -> dict:
+def summarize_engine(engine, rows, *, short_limit=512, ttft_slo_ns=20, tpot_slo_ns=5) -> dict:
+    """Synthetic SLOs in virtual nanoseconds. Wait means arrival to first dispatch."""
+    waits = []
+    unfinished = 0
+    dispatched = {e.request: e.monotonic_ns for e in engine._trace.events
+                  if e.phase == "prefill"}
     trace = engine._trace.events
     commits = {}
     for event in trace:
@@ -347,13 +352,20 @@ def summarize_engine(engine, rows) -> dict:
         total_tokens += len(outputs)
         if len(times) >= 2:
             itls.extend(times[i + 1] - times[i] for i in range(len(times) - 1))
-        if times:
-            ttft.append(times[0] - arrivals[rid])
-            completion.append(times[-1] - arrivals[rid])
-        ok = req.final_reason == "max_new" and not req.cancelled and req.phase == RELEASED
-        good += int(ok)
-        if req.final_reason not in ("max_new", None):
+        if rid in dispatched:
+            waits.append(dispatched[rid] - arrivals[rid])
+        if req.phase != RELEASED:
+            unfinished += 1
+        if req.final_reason != "max_new" or req.cancelled or req.phase != RELEASED or not times:
             failures += 1
+            continue
+        first = times[0] - arrivals[rid]
+        if req.P <= short_limit:
+            ttft.append(first)
+        else:
+            completion.append(times[-1] - arrivals[rid])
+        good += int(first <= ttft_slo_ns and
+                    times[-1] - times[0] <= tpot_slo_ns * (len(times) - 1))
     peak_round_bytes = 0
     for plan in engine.plans:
         total = sum(a["estimated_new_bytes"] for a in plan["actions"])
@@ -364,16 +376,20 @@ def summarize_engine(engine, rows) -> dict:
         p99 = itls_sorted[idx]
     else:
         p99 = "insufficient(<100 samples)"
-    duration_s = max(engine._now_ns, 1) / 1e9
+    missing = len(set(arrivals) - set(engine.requests))
+    duration_s = (engine._now_ns - min(arrivals.values(), default=0)) / 1e9
     return {
         "simulated": True,
         "peak_round_bytes": peak_round_bytes,
-        "max_wait_ns": max(completion) if completion else 0,
+        "max_wait_ns": max(waits, default=None),
+        "slo_ns": {"ttft": ttft_slo_ns, "tpot": tpot_slo_ns},
+        "short_prompt_limit": short_limit,
+        "unfinished": unfinished + missing,
         "p99_itl_ns": p99,
         "itl_samples": len(itls_sorted),
-        "short_ttft_ns": min(ttft) if ttft else 0,
-        "long_completion_ns": max(completion) if completion else 0,
-        "failures": failures,
+        "short_ttft_ns": max(ttft, default=None),
+        "long_completion_ns": max(completion, default=None),
+        "failures": failures + missing,
         "goodput_req_per_s": good / duration_s if duration_s > 0 else 0,
         "total_output_tokens": total_tokens,
     }

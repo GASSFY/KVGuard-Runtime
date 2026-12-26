@@ -28,7 +28,8 @@ class Plan:
 class BasePlanner:
     def __init__(self, *, admission: MemoryAdmission | None = None,
                  max_refresh_inflight: int = 1, max_wait_rounds: int = 8,
-                 token_budget: int = 4096, submit_mode: str = "batch"):
+                 token_budget: int = 4096, submit_mode: str = "batch", costs=None):
+        self.costs = costs
         self.admission = admission
         self.max_refresh_inflight = int(max_refresh_inflight)
         self.max_wait_rounds = int(max_wait_rounds)
@@ -67,6 +68,9 @@ class BasePlanner:
                 payload = {}
                 est = 0
             req = info["request"]
+            duration = int(durations.get(kind, 1))
+            if self.costs is not None:
+                duration = self.costs.predict(kind, req, duration)
             candidates.append({
                 "rid": rid,
                 "kind": kind,
@@ -75,7 +79,7 @@ class BasePlanner:
                     request_id=rid,
                     generation=req.generation,
                     estimated_new_bytes=int(est),
-                    estimated_duration_ns=int(durations.get(kind, 1)),
+                    estimated_duration_ns=duration,
                     payload=payload,
                 ),
                 "arrival_ns": info.get("arrival_ns", req.arrival_ns),
@@ -172,6 +176,12 @@ class FIFOPlanner(BasePlanner):
 
 
 class TokenBudgetPlanner(BasePlanner):
+    def admission_error(self, request, budget):
+        # Prefill is atomic until the executor supports real chunking.
+        if request.P > int(budget.get("token_budget", self.token_budget)):
+            return "prefill_exceeds_token_budget"
+        return None
+
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self._cursor = 0
@@ -198,7 +208,7 @@ class TokenBudgetPlanner(BasePlanner):
         costs = {}
         for cand in ordered:
             if cand["kind"] == "PREFILL":
-                costs[cand["rid"]] = int(budget.get("prefill_q", cand["P"]))
+                costs[cand["rid"]] = cand["P"]
             elif cand["kind"] == "DECODE":
                 costs[cand["rid"]] = int(budget.get("decode_tokens", 1))
             else:
@@ -280,7 +290,11 @@ class AwarePlanner(BasePlanner):
                 group = 4
             else:
                 group = 5
-            return (group, 0 if boosted else 1, cand["arrival_ns"], cand["rid"])
+            # Prefer a cheaper dispatch within the same priority class;
+            # oldest first once boosted, irrespective of cost.
+            cost = cand["action"].estimated_duration_ns if self.costs and not boosted else 0
+            return (group, -age if boosted and self.costs else 0, cost,
+                    cand["arrival_ns"], cand["rid"])
 
         ordered = sorted(candidates, key=priority)
         # Reserve resources for at most one refresh before prefills by selection order.

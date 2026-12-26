@@ -50,6 +50,7 @@ class ServingPolicy:
     k_target_bits: float
     v_target_bits: float
     model: str = MODEL_NAME
+    prior_tensor_digest: str | None = None
 
     def calibration_pages(self, prompt_len: int) -> int:
         return _calibration_pages(prompt_len)
@@ -63,6 +64,8 @@ class ServingPolicy:
         keys: torch.Tensor,
         prior: torch.Tensor,
     ) -> "object":
+        if self.prior_tensor_digest and tensor_digest(prior) != self.prior_tensor_digest:
+            raise ValueError("prior tensor differs from the recorded policy")
         return _levels_from_cache(q_abs, keys, prior, alpha=self.alpha)
 
     def quantize_values(self, v: torch.Tensor, norms: torch.Tensor, blocks) -> torch.Tensor:
@@ -105,6 +108,7 @@ def policy_from_tensor(
         prior_shape=tuple(int(x) for x in prior.shape),
         prior_sha256=prior_sha256 or tensor_digest(prior),
         prior_path=None,
+        prior_tensor_digest=tensor_digest(prior),
         k_target_bits=k_bits,
         v_target_bits=v_bits,
     )
@@ -121,6 +125,8 @@ def policy_from_file(
     if not path.is_file():
         raise FileNotFoundError(f"Prior file missing: {path}")
     prior, meta = load_prior_artifact(path)
+    if not prior.isfinite().all() or prior.min() < 0 or prior.max() <= 0:
+        raise ValueError("invalid head weights")
     if meta.get("kind") != "all_sealed":
         raise ValueError(f"Expected all_sealed prior at {path}, got kind={meta.get('kind')!r}")
     if meta.get("model") != MODEL_NAME or tuple(prior.shape) != (32, 8):
@@ -133,6 +139,7 @@ def policy_from_file(
         prior_shape=tuple(int(x) for x in prior.shape),
         prior_sha256=file_digest(path),
         prior_path=str(path),
+        prior_tensor_digest=tensor_digest(prior),
         k_target_bits=k_bits,
         v_target_bits=v_bits,
     )

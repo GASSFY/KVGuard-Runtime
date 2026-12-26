@@ -1,15 +1,25 @@
-# T23 调用链讲解：从输入 2207 到释放
+# 一个请求什么时候需要重新量化历史 K？
 
-以 P=2207、M=3（输出上限 3，强制继续到边界用于讲解刷新）为例，追踪模块与张量/表更新：
+本页先讲稠密参考路径。掌握后继续阅读 [3050 Ti 上的真正打包与调度](3050-lab.md)。
 
-1. **到达与准入**：`Request("R", P=2207, max_new=3)` 构造时校验 P≥32、M≥1，`boundary = 32 + 128 * calibration_pages(2207) = 2592`。`Engine._receive_messages` 记录 arrival；`_admit` 通过 `SlotTable.bind` 得到 `slot` 与 `generation`，`Request.admit` 置 PREFILLING。
-2. **预填充**：调度器生成 `Action(kind="PREFILL", estimated_new_bytes, estimated_duration_ns)`；`FakeExecutor` 返回虚拟 `CompletionEvent(simulated=true)`；提交完成时 `Request.complete_prefill(first_token)` → CALIBRATING，`W=0, emitted=1`。此时 L=P=2207，`layout(2207) = (16, 127)`：16 个完整逻辑页，尾长 127。
-3. **解码写入**：第一次 decode 的 `next_write(2207)` 得 `write_position=2207, tail_slot=159, visible=2208, read_packed_pages=16`；先读旧 16 页，再写入本地尾槽 159；提交后 L=2208，`(L-32)%128 == 0`，封存第 16 页（0-based），`layout(2208)=(17,0)`。
-4. **V 与 K 的存储差异**：刷新前 V 已按页压缩（旧布局 `vc/vm/vb/vo`，新布局目标 `vc/vm/mask` mask 16-bit 每页每头）；K 暂存在 `RefreshCache.keys` 高精度 BF16（32层×8头×boundary×128）。这解释了为何 T03 要把 `refresh.keys/refresh.q` 作为 staging 单列，而不能只信 `RefreshCache.nbytes()`。
-5. **继续 385 次追加**：每步提交后 L 增 1；第 385 次追加后 L=2592=boundary，`Request.append_decode` 自动转 REFRESH_READY；此后在 `Engine._validate_plan` 中 phase REFRESH_READY 只允许 `REFRESH_GROUP`，禁止再多算一步 decode。
-6. **刷新分组与发布**：调度器（T14）受 `max_refresh_inflight=1` 限制，生成 `REFRESH_GROUP`；提交时 `start_refresh` 置 REFRESHING。按 T10 的顺序：为每组目标页在对应池 `reserve` → 写码与元数据 → 记录事件 → `PageTable.publish(slot, layer, logical, physical_id, generation)`（同时更新稳定地址的 `device_ids` int32 表）。失败时 `rollback_pending` 撤销未发布预留并等待在途事件。K 的 levels 来自 `levels_from_cache`（全局一次，alpha=1.0，不能每层组各自按 2.453125 定档）。
-7. **完成刷新与释放**：所有组完成 → `finish_refresh` → PACKED；继续 decode 到输出上限后 `finish("max_new")` → FINISHING；下一步 `RELEASE` 动作完成 → `release_resources` 要求 `pending_events` 为空 → RELEASED → `SlotTable.unbind` 释放 slot。被取消的请求先进入 CANCELLING，仍等待在途事件；旧 generation 回调经 `RetireQueue.deliver_event` 只记 `stale_callbacks`，不触碰复用后的新页。
+先只看一个请求。模型读入 2207 个 token 后已经能预测第一个输出。此时缓存里仍只有 2207 个位置，因为刚预测出的 token 还没有作为下一轮输入。输出上限为 3 时只能再追加两次 KV，最终长度 2209，根本不会刷新。
 
+## 先预测，再跑固定输入回放
+
+运行 `python -m runtime_work.bench.refresh_replay --prompt 2207`。这个实验用两层、每层两个 KV 头的随机张量和合成先验。它会对照论文回调检查整条历史的 K/V 和精度图。输出 ID 固定，只用于推动状态机。
+
+1. 先保留 32 个 sink。剩余 2175 个位置能装满 16 页，还余 127 个。Q 的统计到这里结束。
+2. 下一步先把新 K/V 写入尾槽 159，注意力看见自身以及旧历史，算完再封页。V 可以立即量化，K 仍保留高精度。
+3. 在 512 步窗口内，最后一个完整页结束于 32 + 20 × 128 = 2592。此时共追加 385 次 KV，已经产生第 386 个输出。
+4. 用 prompt 的 Q、20 页 K 的逐通道平均极差和头先验做一次全局分配。回放的精度图形状为 [2,2,128]。同一张图作用于历史完整页和之后封存的 K 页。回放再追加 257 步，最终长度 2849。
+
+练习：把 2207 改成 2208，先猜刷新点为什么会跳到 2720。根据完整页数再算一次。
+
+## 再看两个请求交错执行
+
+运行 `python -m runtime_work.bench.tiny_decode --device cpu`。这次每一步都把上一步实际预测的 ID 喂给单层注意力。159 和 160 只相差一个位置，刷新时却分别需要追加 385 和 512 步。测试还会检查交错生成与单独生成的 ID 序列是否一致。
+
+两个例子都保留稠密 K/V。原始打包实现见 bench/efficiency/refresh_stream.py。新引擎的动态页表发布、分组迁移和 GPU 异步回收尚未接入这两个例子。普通 FakeExecutor 只演示状态变化，不能用来验证量化或模型质量。
 ## 被拒绝请求如何解释原因
 
 - 诊断格式：`RequestDemand` 超过空系统容量 → `MemoryAdmission.admit_request` 返回 `(False,"too_large")`；临时池不足进入有界等待，超过 `max_wait_rounds` 返回 `(False,"rejected_wait_timeout")`；服务队列满由 `WorkerBridge.submit` 抛 `BridgeError(429,"server queue full","queue_full")`。

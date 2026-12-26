@@ -31,7 +31,7 @@ class FakeGpuEvent:
         self.ms = ms
 
     def elapsed_time(self, other):
-        return self.ms - other.ms
+        return other.ms - self.ms
 
 
 def test_cpu_trace_fields_pairs_and_gpu_batch(tmp_path):

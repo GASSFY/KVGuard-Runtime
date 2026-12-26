@@ -142,6 +142,7 @@ class GPUExecutor:
     """First-version single-stream executor: one action/request forward at a time, shared model."""
 
     simulated = False
+    stream_label = 'cuda'
 
     def __init__(self, step_fn, clock_ns=time.perf_counter_ns):
         if not callable(step_fn):
@@ -159,7 +160,7 @@ class GPUExecutor:
             self._next_ticket += 1
             self._queued.append({"ticket": ticket, "action": action, "submit_ns": int(now_ns)})
             self.submitted.append({"ticket": ticket, "action": action.to_dict(),
-                                   "submit_ns": int(now_ns), "simulated": False})
+                                   "submit_ns": int(now_ns), "simulated": self.simulated})
             tickets.append(ticket)
         return tickets
 
@@ -175,12 +176,15 @@ class GPUExecutor:
             result, ok, error = None, False, f"{type(exc).__name__}: {exc}"
         return [CompletionEvent(
             ticket=entry["ticket"], action=action,
-            virtual_ts_ns=int(self.clock_ns()), simulated=False,
+            virtual_ts_ns=int(self.clock_ns()), simulated=self.simulated,
             ok=ok, error=error, result=result if isinstance(result, dict) else None,
         )]
 
     def next_event_time(self) -> int | None:
         return None if not self._queued else 0
+
+    def pending_for(self, request_id: str) -> int:
+        return sum(e["action"].request_id == request_id for e in self._queued)
 
     def pending_count(self) -> int:
         return len(self._queued)

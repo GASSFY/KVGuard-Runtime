@@ -1,8 +1,24 @@
 # KVGuard Runtime（runtime_work）
 
+**从这里开始：[RTX 3050 Ti 实验课](docs/3050-lab.md)**。已增加真实低比特页池、Triton 掩码寻址、分层迁移、单层小模型合批、CUDA Graph 和本地 HTTP 后端。用 `python -m runtime_work.bench.packed_demo` 运行。服务显式选择 `--backend tiny-packed`；默认 fake 仅用于模拟。旧服务器记录不代表当前本机进度。
+
 本目录是按《KVGuard Runtime 单卡工程实施手册》新增的全部代码、测试、证据与文档；**未修改**原 `cot_kvguard/`、原 `tests/`、原 `bench/`、`pyproject.toml`、Git 历史或任何 `runtime_work/` 之外的文件。
 
-## 环境与已验证入口
+**严格数值对照**请运行 `python -m runtime_work.bench.llama_parity`。新页池配原归约内核在本机随机两层 Llama 的 390 步验证中最大 logits 误差为零。直接分页融合路径有已知浮点差异，仅供实验，不用作论文精度结论。
+
+## 本地学习入口
+
+先读 [从一个请求理解校准](docs/walkthrough.md)。从仓库根目录运行下列命令。Windows 本机可将 python 换成 .venv-cpu\Scripts\python.exe。建议 Python 3.11、PyTorch 2.7.1、Transformers 4.57.6、NumPy，测试另需 pytest、aiohttp、httpx 和与 PyTorch 匹配的 Triton。
+
+```bash
+python -m runtime_work.bench.refresh_replay --prompt 2207
+python -m runtime_work.bench.tiny_decode --device cpu
+python -m pytest -q -p no:cacheprovider runtime_work/tests
+```
+
+第一个入口核对固定输入的量化结果，第二个入口运行随机权重的单层自回归注意力。两者均用稠密张量模拟量化误差，不能用于测量打包显存收益。HTTP 服务仍默认使用 FakeExecutor。
+
+## 原服务器环境与历史验证记录
 
 - 解释器：`/mnt/data/ices204_conda_envs/hmz/bin/python`（Python 3.11.18）
 - 依赖：torch 2.11.0+cu128、triton 3.6.0、transformers 4.57.6、numpy 2.4.6、aiohttp 3.14.5、httpx 0.29.0

@@ -47,7 +47,7 @@ class FakeEvent:
 
 
 def test_cpu_request_state_machine_and_slot_table():
-    req = Request("r1", P=101, max_new=400, arrival_ns=5)
+    req = Request("r1", P=101, max_new=445, arrival_ns=5)
     assert req.phase == WAITING and req.boundary == 544
     with pytest.raises(InvalidTransition):
         req.transition(PACKED)
@@ -67,7 +67,9 @@ def test_cpu_request_state_machine_and_slot_table():
     req.finish_refresh(levels="L")
     assert req.phase == PACKED and req.levels == "L"
     req.append_decode(next_token=999)
-    assert req.W == 444
+    assert req.W == 444 and req.emitted == 445
+    with pytest.raises(InvalidTransition, match='output limit'):
+        req.append_decode(next_token=1000)
 
     ev = FakeEvent()
     req.add_pending_event(ev)

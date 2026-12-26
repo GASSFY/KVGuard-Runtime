@@ -29,6 +29,7 @@ def build_reference(
     alpha: float = 1.0,
     seed: int = 342,
     extra_tail: int = 257,
+    device: str = 'cpu',
 ) -> dict:
     """Run original quant->post callbacks on fixed random Q/K/V for one prompt length.
 
@@ -42,7 +43,7 @@ def build_reference(
     norms = torch.rand(n, h, 128)
     b = boundary(prompt_len)
     total_len = b + extra_tail
-    rand = lambda *shape: torch.randn(*shape, dtype=torch.bfloat16)
+    rand = lambda *shape: torch.randn(*shape, dtype=torch.bfloat16).to(device)
     q = rand(n, h * g, prompt_len, 128)
     k = rand(n, h, total_len, 128)
     v = rand(n, h, total_len, 128)
@@ -97,6 +98,7 @@ def build_reference(
         "pages": pages,
         "final_keys": torch.stack([layer.keys[0] for layer in layers]),
         "final_values": torch.stack([layer.values[0] for layer in layers]),
+        "source_queries": q,
         "source_keys": k,
         "source_values": v,
     }

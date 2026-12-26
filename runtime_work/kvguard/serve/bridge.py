@@ -49,7 +49,14 @@ class WorkerBridge:
     def __init__(self, *, model_name: str, max_context: int = 8192,
                  queue_limit: int = 8, output_queue_size: int = 4,
                  slow_timeout_s: float = 0.25, max_slots: int | None = None,
-                 tokenizer=None, failpoints=None):
+                 tokenizer=None, failpoints=None, backend="fake"):
+        if backend not in ("fake", "tiny-packed"):
+            raise ValueError("unknown backend")
+        self.backend = backend
+        self.packed = None
+        if backend == "tiny-packed":
+            if model_name != backend or not 32 <= max_context <= 8192 or not 1 <= queue_limit <= 16:
+                raise ValueError("tiny-packed requires its own name, context 32..8192 and queue 1..16")
         self.failpoints = failpoints
         self.metrics = MetricsRegistry()
         self.injected_faults: list[str] = []
@@ -75,7 +82,7 @@ class WorkerBridge:
             "accepted": 0, "completed": 0, "failed": 0, "cancelled": 0,
             "rejected": 0, "queue_full": 0, "slow_consumer": 0, "disconnected": 0,
         }
-        self.stop_drain_timeout_s = 2.0
+        self.stop_drain_timeout_s = 90.0 if backend == "tiny-packed" else 2.0
 
     # ---------------- lifecycle ----------------
     def start(self) -> None:
@@ -89,7 +96,9 @@ class WorkerBridge:
             self._thread = threading.Thread(target=self._worker_loop, name="kvguard-worker",
                                             daemon=True)
             self._thread.start()
-        self._ready_event.wait(timeout=5)
+        if not self._ready_event.wait(timeout=self.stop_drain_timeout_s + 5) or not self.is_available():
+            self._stop_event.set()
+            raise BridgeError(503, "worker initialization failed", "worker_unavailable")
 
     def is_available(self) -> bool:
         return self.state == "running"
@@ -120,7 +129,10 @@ class WorkerBridge:
 
     # ---------------- client-facing commands ----------------
     def submit(self, request_id: str, *, prompt_tokens: int, max_tokens: int,
-               stream: bool = False, prompt_fixture: str | None = None) -> RequestHandle:
+               stream: bool = False, prompt_fixture: str | None = None, input_ids: bytes | None = None) -> RequestHandle:
+        if self.backend == "tiny-packed" and (not input_ids or len(input_ids) != prompt_tokens
+                or prompt_tokens < 32 or prompt_tokens + max_tokens > self.max_context):
+            raise BridgeError(422, "tiny-packed requires at least 32 prompt bytes within context")
         with self._lock:
             if self.state != "running":
                 self.counters["rejected"] += 1
@@ -146,7 +158,7 @@ class WorkerBridge:
             self.handles[request_id] = handle
             self.counters["accepted"] += 1
             self.metrics.inc("kvguard_requests_total", event="received")
-        self._inbox.put(("submit", handle))
+        self._inbox.put(("submit", (handle, input_ids)))
         return handle
 
     def record_stale_callback(self, count: int = 1) -> None:
@@ -176,20 +188,43 @@ class WorkerBridge:
 
     # ---------------- worker loop ----------------
     def _worker_loop(self) -> None:
-        self._executor = FakeExecutor()
-        planner = FIFOPlanner(max_refresh_inflight=1)
+        try:
+            self._run_worker()
+        except Exception as exc:
+            self.mark_unhealthy(f"{type(exc).__name__}: {exc}")
+            self._ready_event.set()
+            raise
+
+    def _run_worker(self):
+        demand_fn = None
+        if self.backend == "tiny-packed":
+            from runtime_work.kvguard.tiny_packed import PackedModel, PackedExecutor
+            from runtime_work.kvguard.scheduler import AwarePlanner
+            self.packed = PackedModel(pages=self.queue_limit * (self.max_context // 128 + 1))
+            self._executor = PackedExecutor(self.packed)
+            from runtime_work.kvguard.packed_budget import budgets
+            import torch
+            admission, demand_fn = budgets(self.packed, torch.cuda.mem_get_info()[0]//2)
+            planner = AwarePlanner(admission=admission)
+        else:
+            self._executor = FakeExecutor()
+            planner = FIFOPlanner(max_refresh_inflight=1)
         # Deterministic greedy text depends on prompt fixture, not on request_id/timing.
         from runtime_work.kvguard.engine import trajectory_token
         self._engine = Engine(
-            self._executor, scheduler=planner, run_id="serve",
+            self._executor, scheduler=planner, run_id="serve", demand_fn=demand_fn,
             max_slots=self.max_slots, max_active_requests=self.max_slots,
             trajectory_fn=lambda rid, index, fixture: trajectory_token(fixture, index),
         )
         engine = self._engine
+        if self.packed is not None:
+            self.packed.engine = engine
         executor = self._executor
         now_ns = 0
         self._ready_event.set()
         while not self._stop_event.is_set():
+            if self.packed is not None:
+                now_ns = time.monotonic_ns()
             self._drain_inbox(now_ns)
             progressed = self._tick_engine(now_ns)
             if progressed:
@@ -210,6 +245,11 @@ class WorkerBridge:
             except InjectedFault as exc:
                 self.injected_faults.append(str(exc))
         self._shutdown_drain()
+        if self.packed is not None:
+            self.packed.pool.stream.synchronize()
+            self.packed.pool.reap()
+            if self.packed.caches or len(self.packed.pool.free) != self.packed.pool.capacity:
+                raise RuntimeError("packed worker leaked pages during shutdown")
         self._ready_event.set()
 
     def _drain_inbox(self, now_ns: int) -> None:
@@ -219,13 +259,17 @@ class WorkerBridge:
             except queue.Empty:
                 return
             if kind == "submit":
-                handle = payload
+                handle, ids = payload
+                if self.packed is not None:
+                    self.packed.inputs[handle.engine_id] = list(ids)
                 engine_prompt = max(32, handle.prompt_tokens)
                 try:
                     self._engine.add(handle.engine_id, prompt_fixture=handle.prompt_fixture,
                                      prompt_len=engine_prompt, max_new=handle.max_tokens,
                                      arrival_ns=now_ns)
                 except Exception as exc:
+                    if self.packed is not None:
+                        self.packed.inputs.pop(handle.engine_id,None)
                     with self._lock:
                         handle.done = True
                         handle.finish_reason = "error"
@@ -370,6 +414,8 @@ class WorkerBridge:
                 self._engine.abort(handle.engine_id, "slow_consumer")
 
     def _finalize_handle(self, handle: RequestHandle, req) -> None:
+        if self.packed is not None:
+            self.packed.inputs.pop(handle.engine_id,None)
         if handle.end_queued:
             return
         reason = self._finish_reason_for(handle)
@@ -420,8 +466,10 @@ class WorkerBridge:
 
     def _shutdown_drain(self) -> None:
         deadline = time.monotonic() + self.stop_drain_timeout_s
-        now = 0
+        now = self._engine._now_ns
         while time.monotonic() < deadline:
+            if self.packed is not None:
+                now = time.monotonic_ns()
             self._drain_inbox(now)
             progressed = self._tick_engine(now)
             for handle in list(self.handles.values()):
@@ -431,7 +479,7 @@ class WorkerBridge:
                 if req is not None and req.phase not in ("RELEASED", "FINISHING", "CANCELLING", "FAILED"):
                     self._engine.abort(handle.engine_id, handle.cancel_reason or "shutdown")
             self._deliver_outputs()
-            if all(h.done for h in list(self.handles.values())):
+            if all(h.done for h in list(self.handles.values())) and not self._engine._has_unfinished():
                 break
             nxt = self._executor.next_event_time() if self._executor is not None else None
             if nxt is not None and nxt > now:

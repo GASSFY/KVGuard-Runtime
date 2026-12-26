@@ -1,5 +1,13 @@
 # KVGuard Runtime STATE
 
+## 本地 RTX 3050 Ti 更新
+
+见 [实验课与代码导航](docs/3050-lab.md)。Python 3.11 + PyTorch 2.7.1+cu118，运行 runtime_work/tests、tests/test_policy_bridge.py 和 tests/test_mixed_stream.py 共 69 项通过。新增测试包括 32 层 8 KV 头合成校准、非对齐输入、掩码分页内核、刷新取消与槽复用、单层批处理和图重放、真实张量 A/B/C 冲突、本地 HTTP/SSE。两层随机 Llama 严格路径经过 390 步 logits 零误差验证。融合路径存在已知数值偏差，服务默认严格。正式模型权重、真实先验和大卡性能未验证。
+
+当前分块按活跃 decode 数调整单层投影长度，尚未拟合耗时模型。K 按全局预算连续分配，每层迁移后释放暂存；一次调度动作执行整个刷新。显存准入示例按页池预算预留，未覆盖进程总峰值。尚未完成整模多层 runner、真实服务负载下的三策略消融和质量评测。旧版模拟记录单列。
+
+## 以下为早期服务器记录
+
 - 当前版本：`146858545969ae04925950e5ac1a0f35cefc29e0` + `runtime_work/`（未提交）
 - 已通过卡（CPU）：T00、T01、T03、T04、T05、T09、T10、T13、T14、T19、T20、T21、T22、T23（文档）
 - 已通过卡（GPU 子项）：T03（`test_gpu_tensor_storage_accounting`）、T10（`test_gpu_stable_device_table_and_masked_read`），单张空闲 4090

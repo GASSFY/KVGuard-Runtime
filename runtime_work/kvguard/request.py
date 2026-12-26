@@ -76,6 +76,7 @@ class Request:
         self.emitted = 0
         self.next_token: int | None = None
         self.boundary = boundary(self.P)
+        self.prefilled = 0
         self.q_stats = None
         self.levels = None
         self.page_table = None
@@ -110,6 +111,7 @@ class Request:
 
     def complete_prefill(self, first_token: int, now_ns: int = 0) -> None:
         self.transition(CALIBRATING, now_ns=now_ns)
+        self.prefilled = self.P
         self.W = 0
         self.emitted = 1
         self.next_token = int(first_token)
@@ -127,9 +129,8 @@ class Request:
         """Commit one appended KV token after an output; pauses at refresh boundary."""
         if self.phase not in (CALIBRATING, PACKED):
             raise InvalidTransition(f"append_decode not allowed in phase {self.phase}")
-        if self.W + 1 > self.max_new - 1 and self.phase == PACKED:
-            # M outputs need M-1 appends; callers stop at max_new before this asserts elsewhere.
-            pass
+        if self.emitted >= self.max_new:
+            raise InvalidTransition("decode would exceed output limit")
         if self.phase == CALIBRATING and self.L >= self.boundary:
             raise InvalidTransition("request reached refresh boundary and must refresh first")
         if self.phase == CALIBRATING and self.W + 1 > self.boundary - self.P:

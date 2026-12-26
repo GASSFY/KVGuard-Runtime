@@ -98,9 +98,14 @@ class Engine:
     def __init__(self, executor, scheduler=None, *, run_id: str = "run",
                  max_slots: int = 16, trace_mode: str = "diagnostic",
                  max_active_requests: int | None = None, clock_ns=None,
-                 trajectory_fn=None):
+                 trajectory_fn=None, demand_fn=None):
         self.executor = executor
         self.scheduler = scheduler or DefaultPlanner()
+        self.admission = getattr(self.scheduler, "admission", None)
+        self.demand_fn = demand_fn
+        self.reservations = {}
+        if self.admission is not None and not callable(demand_fn):
+            raise ValueError("memory admission requires demand_fn(request)")
         self.run_id = run_id
         self._trajectory_fn = trajectory_fn
         self.slots = SlotTable(max_slots)
@@ -213,7 +218,9 @@ class Engine:
                     continue
                 # No runnable work and no future events: avoid infinite spin.
                 if self._has_unfinished():
-                    break
+                    if self.admission and self.admission.wait_rounds:
+                        continue
+                    raise RuntimeError("stalled: unfinished requests without a future event")
         return {"rounds": rounds, "now_ns": self._now_ns, "idle_jumps": self.idle_jumps}
 
     def shutdown(self, budget: dict | None = None) -> dict:
@@ -264,7 +271,7 @@ class Engine:
                     arrival_ns=payload["arrival_ns"],
                 )
                 self._trace.record(request=rid, phase="arrival", step=0, L=req.P,
-                                   stream="fake" if getattr(self.executor, "simulated", False) else "cuda",
+                                   stream=getattr(self.executor, "stream_label", "fake"),
                                    bytes_delta=0)
             elif kind == "abort":
                 self._pending_cancels[payload["rid"]] = payload["reason"]
@@ -303,18 +310,34 @@ class Engine:
             del self._in_flight[rid]
         self._trace.record(request=rid, phase="commit", slot=req.slot, generation=req.generation,
                            step=req.emitted, L=req.L,
-                           stream="fake" if getattr(self.executor, "simulated", False) else "cuda",
+                           stream=getattr(self.executor, "stream_label", "fake"),
                            pair_id=event.ticket,
                            bytes_delta=action.estimated_new_bytes,
-                           action_kind=action.kind)
+                           action_kind=("PREFILL_CHUNK" if action.kind == "PREFILL"
+                                        and "prefilled" in (event.result or {}) else action.kind))
         # Cancel/finish priority: discard outputs for terminal/cancelling requests,
         # except the RELEASE action that actually performs slot/resource cleanup.
         if action.kind != "RELEASE" and req.phase in (CANCELLING, FINISHING, FAILED):
             return True
         if not event.ok:
+            if action.kind == "RELEASE":
+                raise RuntimeError(f"release failed for {rid}: {event.error}")
             req.fail(event.error or "action_failed", now_ns=self._now_ns)
             return True
+        result = event.result or {}
+        if action.kind == "PREFILL" and "prefilled" in result:
+            end = result["prefilled"]
+            if type(end) is not int or not req.prefilled < end < req.P or "token" in result:
+                req.fail("invalid_prefill_chunk", now_ns=self._now_ns)
+            else:
+                req.prefilled = end
+                req.last_progress_ns = self._now_ns
+            return True
+        if not event.simulated and action.kind in ("PREFILL", "DECODE") and result.get("token") is None:
+            req.fail("missing_model_token", now_ns=self._now_ns)
+            return True
         if action.kind == "PREFILL":
+            req.q_stats = result.get("q_stats")
             token = event.result.get("token") if event.result else None
             if token is None:
                 token = self._next_token(rid, 0)
@@ -343,15 +366,29 @@ class Engine:
             state["groups_done"] = max(state["groups_done"], int(action.payload.get("group", 0)) + 1)
             if state["groups_done"] >= state["groups_total"]:
                 if req.phase == REFRESHING:
-                    req.finish_refresh(levels={"groups": state["groups_total"]}, now_ns=self._now_ns)
+                    levels = result.get("levels")
+                    if not event.simulated and levels is None:
+                        req.fail("missing_precision_map", now_ns=self._now_ns)
+                    else:
+                        req.finish_refresh(levels=levels, now_ns=self._now_ns)
+                        demand = self.reservations.get(rid)
+                        if demand is not None and result.get("staging_released"):
+                            amount = demand.pools.pop("stage", 0)
+                            if amount:
+                                self.admission.pools["stage"].unreserve(amount)
                 self._refresh_state.pop(rid, None)
-            if req.emitted >= req.max_new and req.phase not in (REFRESHING, REFRESH_READY):
+            if req.emitted >= req.max_new and req.phase == PACKED:
                 req.finish("max_new", now_ns=self._now_ns)
             return True
         if action.kind == "RELEASE":
             if req.phase in (FINISHING, CANCELLING, FAILED):
                 req.release_resources()
                 self.slots.unbind(req.slot, req.generation, req)
+                demand = self.reservations.pop(rid, None)
+                if demand is not None:
+                    for name, amount in demand.pools.items():
+                        self.admission.pools[name].unreserve(amount)
+                    self.admission.workspace_used -= demand.workspace_bytes
                 self._trace.record(request=rid, phase="free", slot=req.slot,
                                    generation=req.generation, step=req.emitted, L=req.L,
                                    stream="cpu", pair_id=event.ticket, bytes_delta=-abs(action.estimated_new_bytes))
@@ -388,6 +425,27 @@ class Engine:
             free_slots = [s for s in range(self.slots.capacity) if not self.slots._slots[s].bound]
             if not free_slots:
                 break
+            req = self.requests[rid]
+            check = getattr(self.scheduler, "admission_error", None)
+            reason = check(req, budget) if check else None
+            if not reason and self.admission is not None:
+                demand = self.demand_fn(req)
+                if demand.workspace_bytes < 0 or any(n < 0 for n in demand.pools.values()):
+                    raise ValueError("negative memory demand")
+                accepted, status = self.admission.admit_request(rid, demand)
+                if status == "wait":
+                    continue
+                if accepted:
+                    # Conservative whole-request reservation, including workspace.
+                    self.reservations[rid] = demand
+                else:
+                    reason = status
+            if reason:
+                req.fail(reason, now_ns=now_ns)
+                req.release_resources()
+                self._trace.record(request=rid, phase="finish", step=0, L=req.P,
+                                   stream="cpu", bytes_delta=0)
+                continue
             slot = free_slots[0]
             gen = self.slots.bind(slot, rid)
             self.requests[rid].admit(slot, gen, now_ns=now_ns)
@@ -471,7 +529,7 @@ class Engine:
         self._trace.record(
             request=action.request_id, phase=phase_map[action.kind],
             slot=req.slot, generation=req.generation, step=req.emitted, L=req.L,
-            stream="fake" if getattr(self.executor, "simulated", False) else "cuda",
+            stream=getattr(self.executor, "stream_label", "fake"),
             pair_id=ticket, bytes_delta=action.estimated_new_bytes,
         )
         if action.kind == "REFRESH_GROUP" and req.phase == REFRESH_READY:
